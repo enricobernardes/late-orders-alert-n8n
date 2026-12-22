@@ -1,0 +1,226 @@
+{
+  "id": "lateOrdersAlert1",
+  "name": "Late orders alert",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "every-day-at-8am",
+      "name": "Every day at 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "/data/open_orders.csv",
+        "options": {}
+      },
+      "id": "open-orders-file",
+      "name": "Open orders file",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "read-csv-rows",
+      "name": "Read CSV rows",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "rule",
+              "leftValue": "={{ Number($json.typical_days_left) }}",
+              "rightValue": "={{ Number($json.days_to_deadline) }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "will-miss-the-deadline?",
+      "name": "Will miss the deadline?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One message for the team: how many orders, where they are stuck, and the list with the closest deadline first\nconst orders = $input.all().map(i => i.json).sort((a, b) => a.days_to_deadline - b.days_to_deadline);\nconst total = $('Read CSV rows').all().length;\nconst waiting = orders.filter(o => o.with_carrier === 'no').length;\nconst date = orders[0].report_date;\n\nconst lines = orders.map(o =>\n  `| ${o.order_id.slice(0, 8)} | ${o.route} | ${o.promised_date} | ${o.days_to_deadline} | ${o.typical_days_left} | ` +\n  `${o.with_carrier === 'yes' ? 'Call the carrier' : 'Call the seller'} |`);\n\nconst message = [\n  `# Orders likely to be late: ${date}`,\n  ``,\n  `**${orders.length}** of ${total} open orders need attention. ` +\n  `${waiting} are still with the seller, ${orders.length - waiting} are with the carrier.`,\n  ``,\n  `| Order | Route | Promised | Days to deadline | Typical days left | First step |`,\n  `|---|---|---|---|---|---|`,\n  ...lines,\n].join('\\n');\n\nreturn [{ json: { date, orders: orders.length, message } }];"
+      },
+      "id": "write-the-summary",
+      "name": "Write the summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "message",
+        "options": {
+          "fileName": "=late_orders_{{ $json.date }}.md"
+        }
+      },
+      "id": "turn-into-a-file",
+      "name": "Turn into a file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/data/output/late_orders_{{ $('Write the summary').first().json.date }}.md",
+        "options": {}
+      },
+      "id": "save-the-alert",
+      "name": "Save the alert",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "run-now",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Every day at 8am": {
+      "main": [
+        [
+          {
+            "node": "Open orders file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open orders file": {
+      "main": [
+        [
+          {
+            "node": "Read CSV rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CSV rows": {
+      "main": [
+        [
+          {
+            "node": "Will miss the deadline?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Will miss the deadline?": {
+      "main": [
+        [
+          {
+            "node": "Write the summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the summary": {
+      "main": [
+        [
+          {
+            "node": "Turn into a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Turn into a file": {
+      "main": [
+        [
+          {
+            "node": "Save the alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Open orders file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}
